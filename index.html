@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batu interaktif Tarumanagara</title>
+<meta name="claude:search" content="Simulasi instalasi batu interaktif untuk Museum Sejarah Jakarta. Dua tampilan: tampak dekat tiap replika prasasti Tarumanagara (Tugu, Ciaruteun, Kebon Kopi I), dan tampak proyektor yang memakai berkas maskingan asli dengan foto batu dipasang di dalam siluetnya. Menyentuh permukaan batu membuat aksara Pallawa yang terukir menyala lalu meredup. Panel kendali mengatur warna cahaya, lebar sapuan, lama padam dan lapisan test pattern. Mirip purwarupa projection mapping museum.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@300;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Satu dunia gelap seperti ruang pamer: panggung di kiri, panel kendali di kanan. */
+:root{
+  color-scheme: dark;
+  --bg:#0c0e11;
+  --panel:#14171c;
+  --line:#272d36;
+  --line-hi:#3a434f;
+  --ink:#e9e5dd;
+  --ink-dim:#929aa5;
+  --accent:#ffc45c;
+  --accent-deep:#7d5f2c;
+  --revisi:#ff4d6a;
+  --display:"Spectral", Georgia, "Times New Roman", serif;
+  --body:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:var(--body); font-size:15px; line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+}
+.app{min-height:100%; display:grid; grid-template-columns:minmax(0,1fr) 340px}
+@media (max-width:900px){ .app{grid-template-columns:minmax(0,1fr)} }
+
+.stage{
+  position:relative; min-width:0; min-height:60vh;
+  display:flex; flex-direction:column; padding:20px 20px 16px;
+  background:radial-gradient(120% 90% at 50% 8%, #16191f 0%, var(--bg) 62%);
+}
+.stage-head{display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:14px}
+.stage-head h1{
+  font-family:var(--display); font-weight:600; font-size:clamp(20px,2.4vw,27px);
+  margin:0; letter-spacing:.01em; text-wrap:balance;
+}
+.stage-head .where{color:var(--ink-dim); font-size:13px}
+
+.bar{display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin-bottom:14px}
+.tabs{display:flex; gap:6px; flex-wrap:wrap}
+.tab{
+  font:inherit; font-size:13px; color:var(--ink-dim); background:transparent;
+  border:1px solid var(--line); border-radius:999px; padding:6px 14px;
+  cursor:pointer; transition:.18s;
+}
+.tab:hover{color:var(--ink); border-color:var(--line-hi)}
+.tab[aria-selected="true"], .tab[aria-pressed="true"]{
+  color:#1a1407; background:var(--accent); border-color:var(--accent); font-weight:600;
+}
+.tab:focus-visible,.btn:focus-visible,.swatch:focus-visible,input:focus-visible,.seg button:focus-visible{
+  outline:2px solid var(--accent); outline-offset:2px;
+}
+.bar .sep{width:1px; height:22px; background:var(--line)}
+
+.canvas-wrap{
+  position:relative; flex:1; min-height:340px;
+  border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#08090b;
+}
+canvas{display:block; width:100%; height:100%; touch-action:none; cursor:crosshair}
+.hint{
+  position:absolute; inset:auto 0 22px 0; text-align:center; pointer-events:none;
+  transition:opacity .5s; font-size:13px; letter-spacing:.14em;
+  text-transform:uppercase; color:var(--ink-dim);
+}
+.hint span{background:rgba(10,12,15,.72); border:1px solid var(--line); padding:7px 16px; border-radius:999px}
+.hint.gone{opacity:0}
+.caption{margin:12px 2px 0; font-size:12px; color:var(--ink-dim); max-width:66ch}
+
+.rail{background:var(--panel); border-left:1px solid var(--line); padding:20px; display:flex; flex-direction:column; gap:22px}
+@media (max-width:900px){ .rail{border-left:0; border-top:1px solid var(--line)} }
+.group[hidden]{display:none}
+.group>h2{
+  font-family:var(--body); font-size:11px; font-weight:600; letter-spacing:.16em;
+  text-transform:uppercase; color:var(--ink-dim); margin:0 0 10px;
+}
+.swatches{display:flex; gap:8px}
+.swatch{width:38px; height:38px; border-radius:8px; cursor:pointer; border:2px solid transparent; padding:0}
+.swatch[aria-pressed="true"]{border-color:var(--ink)}
+
+.field{display:grid; gap:6px; margin-bottom:14px}
+.field label{display:flex; justify-content:space-between; font-size:13px; color:var(--ink-dim)}
+.field label b{color:var(--ink); font-weight:500; font-variant-numeric:tabular-nums}
+input[type=range]{width:100%; accent-color:var(--accent)}
+
+.checks{display:grid; gap:9px}
+.check{display:flex; align-items:center; gap:9px; font-size:13.5px; cursor:pointer}
+.check input{accent-color:var(--accent); width:15px; height:15px}
+.check .dot{width:9px; height:9px; border-radius:2px; flex:none}
+
+.seg{display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden}
+.seg button{flex:1; font:inherit; font-size:13px; padding:8px 4px; cursor:pointer; background:transparent; border:0; color:var(--ink-dim)}
+.seg button[aria-pressed="true"]{background:var(--accent); color:#1a1407; font-weight:600}
+
+.btn{font:inherit; font-size:13px; color:var(--ink); background:transparent; border:1px solid var(--line); border-radius:8px; padding:8px 14px; cursor:pointer}
+.btn:hover{border-color:var(--line-hi)}
+
+.info h3{font-family:var(--display); font-size:19px; font-weight:600; margin:0 0 2px}
+.info .meta{font-size:12px; color:var(--ink-dim); margin:0 0 10px}
+.info p{margin:0 0 10px; font-size:13.5px}
+.info .quote{
+  border-left:2px solid var(--accent-deep); padding-left:12px; font-family:var(--display);
+  font-size:15px; font-weight:300; font-style:italic; color:#d6d1c7;
+}
+.info dl{display:grid; grid-template-columns:auto 1fr; gap:3px 14px; margin:0 0 10px; font-size:13px}
+.info dt{color:var(--ink-dim)}
+.info dd{margin:0; font-variant-numeric:tabular-nums}
+.note{margin-top:auto; padding-top:16px; border-top:1px solid var(--line); font-size:11.5px; color:var(--ink-dim)}
+@media (prefers-reduced-motion:reduce){ .hint{transition:none} }
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="stage">
+    <div class="stage-head">
+      <h1>Batu interaktif Tarumanagara</h1>
+      <span class="where">Museum Sejarah Jakarta &middot; purwarupa</span>
+    </div>
+
+    <div class="bar">
+      <div class="tabs" id="views" role="group" aria-label="Tampilan">
+        <button class="tab" data-view="dekat" aria-pressed="true">Tampak dekat</button>
+        <button class="tab" data-view="proyektor" aria-pressed="false">Tampak proyektor</button>
+      </div>
+      <span class="sep"></span>
+      <div class="tabs" id="subjects" role="tablist" aria-label="Pilih batu atau zona"></div>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="stage"></canvas>
+      <div class="hint" id="hint"><span>Usap permukaan batu</span></div>
+    </div>
+
+    <p class="caption" id="caption"></p>
+  </section>
+
+  <aside class="rail">
+    <div class="group" id="gLayers" hidden>
+      <h2>Lapisan</h2>
+      <div class="checks" id="layers"></div>
+    </div>
+
+    <div class="group">
+      <h2>Warna cahaya</h2>
+      <div class="swatches" id="swatches"></div>
+    </div>
+
+    <div class="group">
+      <h2>Sentuhan</h2>
+      <div class="field">
+        <label for="radius">Lebar sapuan <b><span id="radiusVal">170</span> px</b></label>
+        <input type="range" id="radius" min="40" max="340" step="10" value="170">
+      </div>
+      <div class="field">
+        <label for="intensity">Terang <b><span id="intensityVal">1,0</span>&times;</b></label>
+        <input type="range" id="intensity" min="40" max="200" step="5" value="100">
+      </div>
+      <div class="field">
+        <label for="hold">Lama padam <b><span id="holdVal">2,2</span> dtk</b></label>
+        <input type="range" id="hold" min="5" max="60" step="1" value="22">
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>Mode</h2>
+      <div class="seg" id="mode">
+        <button data-mode="touch" aria-pressed="true">Sentuh</button>
+        <button data-mode="full" aria-pressed="false">Nyala penuh</button>
+      </div>
+    </div>
+
+    <div class="group"><button class="btn" id="reset">Padamkan</button></div>
+
+    <div class="group info" id="info"></div>
+
+    <p class="note">Ringkasan isi prasasti disusun dari terjemahan yang umum beredar. Mohon diverifikasi kurator museum sebelum dipakai di materi final.</p>
+  </aside>
+</div>
+
+<script>
+/* ============================ data ============================ */
+const STONES = {
+  ciaruteun: {
+    label: "Prasasti Ciaruteun",
+    base: "img/ciaruteun_base.jpg", carve: "img/ciaruteun_carve.jpg", cut: "img/ciaruteun_cut.webp",
+    trace: "img/ciaruteun_neon.png",
+    meta: "Abad ke-5 M &middot; tepi Ci Aruteun, Bogor &middot; aksara Pallawa, bahasa Sanskerta",
+    body: "Sepasang telapak kaki manusia, motif sulur menyerupai jaring laba-laba, dan empat baris aksara di bagian bawah. Telapak kaki dipahat sebagai tanda kehadiran dan kekuasaan raja.",
+    quote: "Inilah sepasang telapak kaki yang seperti telapak kaki Dewa Wisnu, ialah telapak kaki Yang Mulia Purnawarman, raja di negeri Taruma, raja yang gagah berani di dunia.",
+    ukur: [["Sisi", "190 cm"], ["Muka", "244 cm"], ["Dalam", "9 cm"]]
+  },
+  tugu: {
+    label: "Prasasti Tugu",
+    base: "img/tugu_base.jpg", carve: "img/tugu_carve.jpg", cut: "img/tugu_cut.webp",
+    trace: "img/tugu_neon.png",
+    meta: "Abad ke-5 M &middot; Kampung Batutumbuh, Tugu, Jakarta Utara &middot; aksara Pallawa",
+    body: "Bongkahan bulat dengan aksara melingkari hampir seluruh permukaan. Prasasti terpanjang dari masa Tarumanagara, dan satu-satunya yang menyebut pekerjaan umum.",
+    quote: "Penggalian Sungai Gomati sepanjang 6.122 busur, dirampungkan dalam 21 hari atas perintah Raja Purnawarman, lalu diresmikan dengan sedekah 1.000 ekor sapi kepada para brahmana.",
+    ukur: [["Kiri&ndash;kanan", "107 cm"], ["Dalam batu", "115 cm"], ["Tinggi alas", "15 cm"]]
+  },
+  kebonkopi: {
+    label: "Prasasti Kebon Kopi I",
+    base: "img/kebonkopi_base.jpg", carve: "img/kebonkopi_carve.jpg", cut: "img/kebonkopi_cut.webp",
+    trace: "img/kebonkopi_neon.png",
+    meta: "Abad ke-5 M &middot; Kampung Muara, Cibungbulang, Bogor &middot; aksara Pallawa",
+    body: "Disebut juga Prasasti Telapak Gajah. Dua cekungan besar berbentuk telapak kaki gajah mengapit satu baris aksara. Ukirannya paling samar di antara ketiganya.",
+    quote: "Sepasang telapak kaki gajah tunggangan penguasa Taruma, yang berkilau seperti Airawata, gajah milik para dewa.",
+    ukur: [["Lebar", "126 cm"], ["Panjang", "214 cm"], ["Tinggi", "45 cm"]]
+  }
+};
+
+const ZONES = {
+  zonaB: {
+    label: "Zona B",
+    short: "Zona B &middot; Ciaruteun + Kebon Kopi",
+    w: 1200, h: 750,
+    struktur: "img/zonaB_struktur.png",
+    stones: {
+      ciaruteun: { mask: "img/zonaB_ciaruteun.png", box: [0.0375, 0.111, 0.4263, 0.711] },
+      kebonkopi: { mask: "img/zonaB_kebonkopi.png", box: [0.6619, 0.113, 0.305, 0.753] }
+    },
+    dims: { top: "463 cm", bottom: "469 cm", left: "265 cm", right: "265 cm" },
+    body: "Dua batu berdampingan di depan dinding peta Tarumanagara, dipisah satu pilar. Mask di sini diambil persis dari berkas maskingan tim, dengan membandingkan test pattern bersih dan versi bermask piksel per piksel.",
+    ukur: [["Kanvas atas", "463 cm"], ["Kanvas bawah", "469 cm"], ["Tinggi kanvas", "265 cm"], ["Rasio berkas", "16:10"]],
+    note: "Rasio berkas mask 16:10, cocok untuk projector WUXGA 1920 &times; 1200."
+  },
+  zonaA: {
+    label: "Zona A",
+    short: "Zona A &middot; Tugu",
+    w: 1200, h: 762,
+    struktur: "img/zonaA_struktur.png",
+    revisi: "img/zonaA_revisi.png",
+    stones: { tugu: { mask: "img/zonaA_tugu.png", box: [0.1903, 0.0334, 0.4671, 0.6909] } },
+    body: "Batu Tugu berdiri sendiri di sudut berdinding hitam. Bentuk L pada mask adalah panel dinding, bukan batu. Garis merah adalah revisi outline yang sedang dikerjakan.",
+    ukur: [["Tembok dalam", "234 cm"], ["Samping dalam", "200 cm"], ["Samping luar", "207 cm"], ["Kotak depan", "229 cm"]],
+    note: "Ukuran kanvas proyeksi zona ini belum ditetapkan; angka di atas adalah ukuran ruang."
+  }
+};
+
+const COLORS = [
+  { name: "Putih sejuk", v: "#dff1ff" },
+  { name: "Kuning madu", v: "#ffc45c" },
+  { name: "Putih hangat", v: "#ffeeda" },
+  { name: "Pirus", v: "#63e0c6" },
+  { name: "Nila", v: "#86aeff" }
+];
+
+const LAYERS = [
+  { id: "grid", label: "Test pattern", on: false, dot: "#63e0c6" },
+  { id: "photo", label: "Foto batu", on: true, dot: "#c9a06a" },
+  { id: "trace", label: "Tracing hitam putih", on: false, dot: "#e9e5dd" },
+  { id: "outline", label: "Garis mask", on: true, dot: "#ffc45c" },
+  { id: "revisi", label: "Garis revisi", on: true, dot: "#ff4d6a" }
+];
+
+const state = {
+  view: "dekat", stone: "ciaruteun", zone: "zonaB",
+  color: COLORS[0].v, radius: 170, intensity: 1.0, hold: 2.2, mode: "touch",
+  layers: Object.fromEntries(LAYERS.map(l => [l.id, l.on]))
+};
+
+/* ============================ muat aset ============================ */
+const imgCache = new Map();
+function loadImage(src) {
+  if (imgCache.has(src)) return imgCache.get(src);
+  const p = new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = () => rej(new Error("gagal memuat " + src));
+    i.src = src;
+  });
+  imgCache.set(src, p);
+  return p;
+}
+function mkCanvas(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
+
+/* ubah PNG putih-di-hitam jadi kanvas beralfa, supaya bisa dipakai destination-in */
+function toAlpha(img) {
+  const c = mkCanvas(img.width, img.height), x = c.getContext("2d");
+  x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    p[i + 3] = p[i];
+    p[i] = p[i + 1] = p[i + 2] = 255;
+  }
+  x.putImageData(d, 0, 0);
+  return c;
+}
+
+const stoneAssets = new Map();   // key -> {base, carve, tint}
+async function getStone(key) {
+  if (stoneAssets.has(key)) return stoneAssets.get(key);
+  const s = STONES[key];
+  const [base, carve, cut, trace] = await Promise.all(
+    [loadImage(s.base), loadImage(s.carve), loadImage(s.cut), loadImage(s.trace)]);
+  const a = { base, carve, cut, trace,
+              tint: mkCanvas(carve.width, carve.height),
+              traceTint: mkCanvas(trace.width, trace.height) };
+  stoneAssets.set(key, a);
+  tintOne(a);
+  return a;
+}
+function tintOne(a) {
+  for (const [dst, src] of [[a.tint, a.carve], [a.traceTint, a.trace]]) {
+    const x = dst.getContext("2d");
+    x.globalCompositeOperation = "source-over";
+    x.clearRect(0, 0, dst.width, dst.height);
+    x.drawImage(src, 0, 0);
+    x.globalCompositeOperation = "multiply";
+    x.fillStyle = state.color;
+    x.fillRect(0, 0, dst.width, dst.height);
+    x.globalCompositeOperation = "source-over";
+  }
+}
+function retintAll() { for (const a of stoneAssets.values()) tintOne(a); }
+
+const maskAssets = new Map();    // src -> kanvas alfa
+async function getMask(src) {
+  if (maskAssets.has(src)) return maskAssets.get(src);
+  const c = toAlpha(await loadImage(src));
+  maskAssets.set(src, c);
+  return c;
+}
+
+/* ============================ keadaan gambar ============================ */
+const cv = document.getElementById("stage");
+const ctx = cv.getContext("2d");
+const hintEl = document.getElementById("hint");
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let scene = null;              // {w,h,reveal,glow,work,draw}
+let fit = { dx: 0, dy: 0, dw: 0, dh: 0 };
+const pointers = new Map();
+let touched = false, lastTouch = 0;
+
+function newScene(w, h) {
+  return { w, h, reveal: mkCanvas(w, h), glow: mkCanvas(w, h), work: mkCanvas(w, h) };
+}
+function clearReveal() {
+  if (!scene) return;
+  const rx = scene.reveal.getContext("2d");
+  rx.globalCompositeOperation = "source-over";
+  rx.clearRect(0, 0, scene.w, scene.h);
+  lastTouch = performance.now();
+}
+
+async function buildDekat(key) {
+  const a = await getStone(key);
+  const s = newScene(a.base.width, a.base.height);
+  s.kind = "dekat"; s.stone = a;
+  scene = s; clearReveal(); resize();
+}
+
+async function buildProyektor(key) {
+  const z = ZONES[key];
+  const s = newScene(z.w, z.h);
+  s.kind = "proyektor"; s.zone = z; s.parts = [];
+  s.struktur = await getMask(z.struktur);
+  s.grid = await loadImage("img/testpattern.jpg");
+  if (z.revisi) s.revisi = await getMask(z.revisi);
+  for (const [name, def] of Object.entries(z.stones)) {
+    s.parts.push({ name, mask: await getMask(def.mask), box: def.box, asset: await getStone(name) });
+  }
+  scene = s; clearReveal(); resize();
+}
+
+function resize() {
+  const r = cv.parentElement.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  cv.width = Math.max(1, Math.round(r.width * dpr));
+  cv.height = Math.max(1, Math.round(r.height * dpr));
+  if (!scene) return;
+  const pad = scene.kind === "proyektor" ? 0.9 : 1;
+  const sc = Math.min(cv.width / scene.w, cv.height / scene.h) * pad;
+  const dw = scene.w * sc, dh = scene.h * sc;
+  fit = { dx: (cv.width - dw) / 2, dy: (cv.height - dh) / 2, dw, dh };
+}
+addEventListener("resize", resize);
+
+/* kotak "cover": isi area bx,by,bw,bh dengan gambar tanpa gepeng */
+function cover(img, bx, by, bw, bh) {
+  const s = Math.max(bw / img.width, bh / img.height);
+  const w = img.width * s, h = img.height * s;
+  return [bx + (bw - w) / 2, by + (bh - h) / 2, w, h];
+}
+
+/* ============================ interaksi ============================ */
+function toScene(ev) {
+  const r = cv.getBoundingClientRect();
+  const px = (ev.clientX - r.left) * (cv.width / r.width);
+  const py = (ev.clientY - r.top) * (cv.height / r.height);
+  if (!fit.dw || !scene) return null;
+  return { x: (px - fit.dx) / fit.dw * scene.w, y: (py - fit.dy) / fit.dh * scene.h };
+}
+function paint(x, y, strength) {
+  const rx = scene.reveal.getContext("2d");
+  const r = state.radius * (scene.kind === "proyektor" ? 0.7 : 1);
+  const g = rx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, "rgba(255,255,255," + strength + ")");
+  g.addColorStop(0.5, "rgba(255,255,255," + strength * 0.45 + ")");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  rx.globalCompositeOperation = "lighter";
+  rx.fillStyle = g;
+  rx.beginPath(); rx.arc(x, y, r, 0, Math.PI * 2); rx.fill();
+  rx.globalCompositeOperation = "source-over";
+}
+function track(ev) {
+  const p = toScene(ev);
+  if (!p) return;
+  pointers.set(ev.pointerId, p);
+  lastTouch = performance.now();
+  if (!touched) { touched = true; hintEl.classList.add("gone"); }
+}
+cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); track(e); });
+cv.addEventListener("pointermove", track);
+for (const t of ["pointerup", "pointercancel", "pointerleave", "pointerout"]) {
+  cv.addEventListener(t, (e) => { pointers.delete(e.pointerId); lastTouch = performance.now(); });
+}
+
+/* ============================ gambar tiap frame ============================ */
+function stepReveal(t) {
+  const rx = scene.reveal.getContext("2d");
+  if (state.mode === "full") {
+    rx.globalCompositeOperation = "source-over";
+    rx.fillStyle = "rgba(255,255,255,0.09)";
+    rx.fillRect(0, 0, scene.w, scene.h);
+    return;
+  }
+  const fade = 1 / (state.hold * 60);
+  rx.globalCompositeOperation = "destination-out";
+  rx.fillStyle = "rgba(0,0,0," + fade + ")";
+  rx.fillRect(0, 0, scene.w, scene.h);
+  rx.globalCompositeOperation = "source-over";
+  for (const p of pointers.values()) paint(p.x, p.y, 0.13);
+  if (!reduceMotion && pointers.size === 0 && t - lastTouch > 4000) {
+    const a = (t - lastTouch - 4000) / 1000;
+    paint(scene.w * (0.5 + 0.3 * Math.sin(a * 0.45)),
+          scene.h * (0.5 + 0.33 * Math.sin(a * 0.31 + 1.2)), 0.035);
+  }
+}
+
+function drawGlowLayer(tint, placement, extraMask) {
+  const gx = scene.glow.getContext("2d");
+  gx.globalCompositeOperation = "source-over";
+  gx.clearRect(0, 0, scene.w, scene.h);
+  gx.drawImage(tint, ...placement);
+  gx.globalCompositeOperation = "destination-in";
+  gx.drawImage(scene.reveal, 0, 0);
+  if (extraMask) gx.drawImage(extraMask, 0, 0, scene.w, scene.h);
+  gx.globalCompositeOperation = "source-over";
+
+  const k = state.intensity, px = cv.width / 1200;
+  const neon = state.layers.trace;
+  // tabung neon: halo lebar, halo rapat, lalu inti tajam di atasnya
+  const lapis = neon
+    ? [[30, 0.42], [11, 0.6], [0, 1.0]]
+    : [[10, 0.7], [0, 0.95]];
+  ctx.globalCompositeOperation = "lighter";
+  for (const [blur, a] of lapis) {
+    ctx.filter = blur ? "blur(" + Math.round(blur * px) + "px)" : "none";
+    ctx.globalAlpha = Math.min(1, a * k);
+    ctx.drawImage(scene.glow, fit.dx, fit.dy, fit.dw, fit.dh);
+  }
+  ctx.filter = "none";
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+}
+
+function drawDekat() {
+  const a = scene.stone, bw = state.layers.trace;
+  if (bw) {
+    // garis hasil tracing di atas hitam: inilah yang betul-betul keluar dari projector
+    ctx.fillStyle = "#07080a";
+    ctx.fillRect(fit.dx, fit.dy, fit.dw, fit.dh);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.16;
+    ctx.drawImage(a.trace, fit.dx, fit.dy, fit.dw, fit.dh);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  } else {
+    ctx.drawImage(a.base, fit.dx, fit.dy, fit.dw, fit.dh);
+  }
+  drawGlowLayer(bw ? a.traceTint : a.tint, [0, 0, scene.w, scene.h], null);
+}
+
+function drawProyektor() {
+  const z = scene.zone, L = state.layers;
+  const wx = scene.work.getContext("2d");
+
+  // kanvas proyeksi
+  ctx.fillStyle = "#07080a";
+  ctx.fillRect(fit.dx, fit.dy, fit.dw, fit.dh);
+  if (L.grid) {
+    ctx.globalAlpha = 0.85;
+    ctx.drawImage(scene.grid, fit.dx, fit.dy, fit.dw, fit.dh);
+    ctx.globalAlpha = 1;
+  }
+
+  // struktur: area tertutup, bukan batu
+  wx.globalCompositeOperation = "source-over";
+  wx.clearRect(0, 0, scene.w, scene.h);
+  wx.fillStyle = "#1b1f26";
+  wx.fillRect(0, 0, scene.w, scene.h);
+  wx.globalCompositeOperation = "destination-in";
+  wx.drawImage(scene.struktur, 0, 0, scene.w, scene.h);
+  wx.globalCompositeOperation = "source-over";
+  ctx.drawImage(scene.work, fit.dx, fit.dy, fit.dw, fit.dh);
+
+  // tiap batu: foto asli dipotong mengikuti mask
+  for (const part of scene.parts) {
+    const [bx, by, bw, bh] = part.box;
+    const place = cover(part.asset.cut, bx * scene.w, by * scene.h, bw * scene.w, bh * scene.h);
+    const tintPlace = cover(part.asset.carve, bx * scene.w, by * scene.h, bw * scene.w, bh * scene.h);
+    if (L.trace) {
+      wx.globalCompositeOperation = "source-over";
+      wx.clearRect(0, 0, scene.w, scene.h);
+      wx.fillStyle = "#0a0c0f";
+      wx.fillRect(0, 0, scene.w, scene.h);
+      wx.globalCompositeOperation = "lighter";
+      wx.globalAlpha = 0.18;
+      wx.drawImage(part.asset.trace, ...tintPlace);
+      wx.globalAlpha = 1;
+      wx.globalCompositeOperation = "destination-in";
+      wx.drawImage(part.mask, 0, 0, scene.w, scene.h);
+      wx.globalCompositeOperation = "source-over";
+      ctx.drawImage(scene.work, fit.dx, fit.dy, fit.dw, fit.dh);
+    } else if (L.photo) {
+      wx.globalCompositeOperation = "source-over";
+      wx.clearRect(0, 0, scene.w, scene.h);
+      wx.drawImage(part.asset.cut, ...place);
+      wx.globalCompositeOperation = "destination-in";
+      wx.drawImage(part.mask, 0, 0, scene.w, scene.h);
+      wx.globalCompositeOperation = "source-over";
+      ctx.drawImage(scene.work, fit.dx, fit.dy, fit.dw, fit.dh);
+    } else {
+      wx.globalCompositeOperation = "source-over";
+      wx.clearRect(0, 0, scene.w, scene.h);
+      wx.fillStyle = "#2a3039";
+      wx.fillRect(0, 0, scene.w, scene.h);
+      wx.globalCompositeOperation = "destination-in";
+      wx.drawImage(part.mask, 0, 0, scene.w, scene.h);
+      wx.globalCompositeOperation = "source-over";
+      ctx.drawImage(scene.work, fit.dx, fit.dy, fit.dw, fit.dh);
+    }
+    drawGlowLayer(L.trace ? part.asset.traceTint : part.asset.tint, tintPlace, part.mask);
+  }
+
+  if (L.outline) {
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    for (const part of scene.parts) outline(part.mask, "rgba(255,196,92,.85)");
+    outline(scene.struktur, "rgba(146,154,165,.55)");
+    ctx.restore();
+  }
+  if (L.revisi && scene.revisi) {
+    wx.globalCompositeOperation = "source-over";
+    wx.clearRect(0, 0, scene.w, scene.h);
+    wx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--revisi").trim();
+    wx.fillRect(0, 0, scene.w, scene.h);
+    wx.globalCompositeOperation = "destination-in";
+    wx.drawImage(scene.revisi, 0, 0, scene.w, scene.h);
+    wx.globalCompositeOperation = "source-over";
+    ctx.drawImage(scene.work, fit.dx, fit.dy, fit.dw, fit.dh);
+  }
+
+  // bingkai kanvas + ukuran
+  ctx.strokeStyle = "rgba(146,154,165,.5)";
+  ctx.lineWidth = Math.max(1, cv.width / 1400);
+  ctx.strokeRect(fit.dx, fit.dy, fit.dw, fit.dh);
+  if (z.dims) {
+    const fs = Math.max(11, Math.round(cv.width / 95));
+    ctx.font = "500 " + fs + "px 'IBM Plex Sans', system-ui, sans-serif";
+    ctx.fillStyle = "rgba(255,196,92,.9)";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(z.dims.top, fit.dx + fit.dw / 2, fit.dy - fs * 0.5);
+    ctx.textBaseline = "top";
+    ctx.fillText(z.dims.bottom, fit.dx + fit.dw / 2, fit.dy + fit.dh + fs * 0.5);
+    ctx.save();
+    ctx.translate(fit.dx - fs * 0.6, fit.dy + fit.dh / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText(z.dims.left, 0, 0);
+    ctx.restore();
+  }
+}
+
+/* garis tepi mask: mask dikurangi versi mengecil, sisanya jadi outline */
+function outline(mask, color) {
+  const wx = scene.work.getContext("2d");
+  const d = Math.max(2, scene.w / 300);
+  wx.globalCompositeOperation = "source-over";
+  wx.clearRect(0, 0, scene.w, scene.h);
+  wx.fillStyle = color;
+  wx.fillRect(0, 0, scene.w, scene.h);
+  wx.globalCompositeOperation = "destination-in";
+  wx.drawImage(mask, 0, 0, scene.w, scene.h);
+  wx.globalCompositeOperation = "destination-out";
+  wx.drawImage(mask, d, d, scene.w - d * 2, scene.h - d * 2);
+  wx.globalCompositeOperation = "source-over";
+  ctx.drawImage(scene.work, fit.dx, fit.dy, fit.dw, fit.dh);
+}
+
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (!scene) return;
+  stepReveal(t);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1; ctx.filter = "none";
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (scene.kind === "dekat") drawDekat(); else drawProyektor();
+}
+
+/* ============================ panel ============================ */
+const swatchBox = document.getElementById("swatches");
+COLORS.forEach((c) => {
+  const b = document.createElement("button");
+  b.className = "swatch"; b.style.background = c.v; b.title = c.name;
+  b.setAttribute("aria-label", "Warna " + c.name);
+  b.addEventListener("click", () => { state.color = c.v; retintAll(); syncSwatches(); save(); });
+  swatchBox.appendChild(b);
+});
+function syncSwatches() {
+  swatchBox.querySelectorAll(".swatch").forEach((s, i) =>
+    s.setAttribute("aria-pressed", String(COLORS[i].v === state.color)));
+}
+
+const layerBox = document.getElementById("layers");
+LAYERS.forEach((l) => {
+  const lab = document.createElement("label");
+  lab.className = "check";
+  lab.innerHTML = '<input type="checkbox" id="layer-' + l.id + '">' +
+    '<span class="dot" style="background:' + l.dot + '"></span><span>' + l.label + '</span>';
+  const inp = lab.querySelector("input");
+  inp.addEventListener("change", () => {
+    state.layers[l.id] = inp.checked;
+    syncCaption(); save();
+  });
+  layerBox.appendChild(lab);
+});
+function syncCaption() {
+  document.getElementById("caption").textContent = state.layers.trace
+    ? "Tracing otomatis dari foto survei: garis putih di atas hitam, persis yang keluar dari projector. Hasilnya masih kasar dan perlu dirapikan tangan sebelum dipakai di lokasi."
+    : state.view === "dekat"
+      ? "Foto dari survei lokasi 22 Desember 2026. Cahaya mengikuti relief yang benar-benar ada di permukaan batu, bukan teks tempelan."
+      : "Bentuk mask persis seperti berkas maskingan tim. Foto batu dipasang di dalam siluetnya sebagai isi, jadi letak dan skalanya pendekatan, bukan hasil kalibrasi projector.";
+}
+function syncLayers() {
+  LAYERS.forEach((l) => {
+    const el = document.getElementById("layer-" + l.id);
+    el.checked = !!state.layers[l.id];
+    const row = el.closest(".check");
+    // tampak dekat cuma perlu saklar tracing; sisanya soal kanvas proyeksi
+    let hide = state.view === "dekat" ? l.id !== "trace"
+      : l.id === "revisi" && !ZONES[state.zone].revisi;
+    row.style.display = hide ? "none" : "";
+  });
+}
+
+function bindRange(id, valId, apply, fmt) {
+  const el = document.getElementById(id), out = document.getElementById(valId);
+  const run = () => { apply(Number(el.value)); out.textContent = fmt(Number(el.value)); };
+  el.addEventListener("input", () => { run(); save(); });
+  return { el, run };
+}
+const rRadius = bindRange("radius", "radiusVal", (v) => state.radius = v, (v) => String(v));
+const rInten = bindRange("intensity", "intensityVal", (v) => state.intensity = v / 100,
+  (v) => (v / 100).toFixed(1).replace(".", ","));
+const rHold = bindRange("hold", "holdVal", (v) => state.hold = v / 10,
+  (v) => (v / 10).toFixed(1).replace(".", ","));
+
+document.getElementById("mode").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.mode = b.dataset.mode; syncMode(); save();
+});
+function syncMode() {
+  document.querySelectorAll("#mode button").forEach((x) =>
+    x.setAttribute("aria-pressed", String(x.dataset.mode === state.mode)));
+}
+document.getElementById("reset").addEventListener("click", clearReveal);
+
+/* ============================ tampilan ============================ */
+const subjectsBox = document.getElementById("subjects");
+
+function renderSubjects() {
+  subjectsBox.innerHTML = "";
+  const items = state.view === "dekat"
+    ? Object.entries(STONES).map(([k, v]) => [k, v.label.replace("Prasasti ", "")])
+    : Object.entries(ZONES).map(([k, v]) => [k, v.short]);
+  const current = state.view === "dekat" ? state.stone : state.zone;
+  for (const [key, label] of items) {
+    const b = document.createElement("button");
+    b.className = "tab"; b.setAttribute("role", "tab");
+    b.innerHTML = label;
+    b.setAttribute("aria-selected", String(key === current));
+    b.addEventListener("click", () => {
+      if (state.view === "dekat") state.stone = key; else state.zone = key;
+      applyView(); save();
+    });
+    subjectsBox.appendChild(b);
+  }
+}
+
+function renderInfo() {
+  const d = state.view === "dekat" ? STONES[state.stone] : ZONES[state.zone];
+  const rows = (d.ukur || []).map(([k, v]) => "<dt>" + k + "</dt><dd>" + v + "</dd>").join("");
+  document.getElementById("info").innerHTML =
+    "<h3>" + d.label + "</h3>" +
+    (d.meta ? '<p class="meta">' + d.meta + "</p>" : "") +
+    "<p>" + d.body + "</p>" +
+    (rows ? "<dl>" + rows + "</dl>" : "") +
+    (d.quote ? '<p class="quote">' + d.quote + "</p>" : "") +
+    (d.note ? '<p class="meta">' + d.note + "</p>" : "");
+}
+
+function applyView() {
+  document.querySelectorAll("#views .tab").forEach((t) =>
+    t.setAttribute("aria-pressed", String(t.dataset.view === state.view)));
+  document.getElementById("gLayers").hidden = false;
+  renderSubjects(); renderInfo(); syncLayers();
+  hintEl.querySelector("span").textContent = state.view === "dekat"
+    ? "Usap permukaan batu" : "Usap area batu di dalam mask";
+  syncCaption();
+  if (state.view === "dekat") buildDekat(state.stone); else buildProyektor(state.zone);
+}
+
+document.querySelectorAll("#views .tab").forEach((t) =>
+  t.addEventListener("click", () => { state.view = t.dataset.view; applyView(); save(); }));
+
+/* ============================ simpan keadaan ============================ */
+function save() { self.claude?.hot?.snapshot(() => JSON.parse(JSON.stringify(state))); }
+function boot(d) {
+  Object.assign(state, d || {});
+  state.layers = Object.assign(Object.fromEntries(LAYERS.map(l => [l.id, l.on])), state.layers || {});
+  rRadius.el.value = state.radius; rRadius.run();
+  rInten.el.value = Math.round(state.intensity * 100); rInten.run();
+  rHold.el.value = Math.round(state.hold * 10); rHold.run();
+  syncMode(); syncSwatches();
+  applyView();
+  requestAnimationFrame(frame);
+}
+if (self.claude?.hot?.ready) self.claude.hot.ready(boot); else boot({});
+</script>
+</body>
+</html>
