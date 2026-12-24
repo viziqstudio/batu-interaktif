@@ -74,6 +74,15 @@ canvas{display:block; width:100%; height:100%; touch-action:none; cursor:crossha
 }
 .hint span{background:rgba(10,12,15,.72); border:1px solid var(--line); padding:7px 16px; border-radius:999px}
 .hint.gone{opacity:0}
+.memuat{position:absolute; inset:0; display:grid; place-items:center; pointer-events:none;
+  font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:var(--ink-dim)}
+.memuat[hidden]{display:none}
+.memuat span{display:flex; align-items:center; gap:9px; background:rgba(10,12,15,.72);
+  border:1px solid var(--line); padding:7px 16px; border-radius:999px}
+.memuat i{width:12px; height:12px; border-radius:50%; border:2px solid var(--line);
+  border-top-color:var(--ink-dim); animation:putar .7s linear infinite}
+@keyframes putar{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){ .memuat i{animation:none} }
 .caption{margin:12px 2px 0; font-size:12px; color:var(--ink-dim); max-width:66ch}
 
 .rail{background:var(--panel); border-left:1px solid var(--line); padding:20px; display:flex; flex-direction:column; gap:22px}
@@ -138,6 +147,7 @@ input[type=range]{width:100%; accent-color:var(--accent)}
     <div class="canvas-wrap">
       <canvas id="stage"></canvas>
       <div class="hint" id="hint"><span>Usap permukaan batu</span></div>
+      <div class="memuat" id="memuat" hidden><span><i></i>Memuat</span></div>
     </div>
 
     <p class="caption" id="caption"></p>
@@ -353,24 +363,66 @@ function clearReveal() {
   lastTouch = performance.now();
 }
 
+/* Ganti zona/batu itu asinkron. Tanpa penjaga, dua hal rusak:
+   kanvas terus menggambar zona lama selama aset dimuat, dan dua klik
+   beruntun bisa selesai terbalik sehingga zona yang salah yang menang.
+   `giliran` menjadikan hanya pemuatan terakhir yang boleh memasang scene. */
+let giliranMuat = 0, jedaIndikator = 0;
+const memuatEl = document.getElementById("memuat");
+
+function mulaiMuat() {
+  scene = null;                                  // hentikan gambar lama seketika
+  fit = { dx: 0, dy: 0, dw: 0, dh: 0 };
+  clearTimeout(jedaIndikator);
+  // ditunda sedikit supaya aset yang sudah ter-cache tidak bikin indikator berkedip
+  jedaIndikator = setTimeout(() => { memuatEl.hidden = false; }, 120);
+}
+function sudahMuat() {
+  clearTimeout(jedaIndikator);
+  memuatEl.hidden = true;
+}
+function gagalMuat(e) {
+  clearTimeout(jedaIndikator);
+  memuatEl.hidden = false;
+  memuatEl.querySelector("span").innerHTML = "Gagal memuat gambar";
+  console.error(e);
+}
+
 async function buildDekat(key) {
-  const a = await getStone(key);
-  const s = newScene(a.base.width, a.base.height);
-  s.kind = "dekat"; s.stone = a;
-  scene = s; clearReveal(); resize();
+  const giliran = ++giliranMuat;
+  mulaiMuat();
+  try {
+    const a = await getStone(key);
+    if (giliran !== giliranMuat) return;         // disalip klik yang lebih baru
+    const s = newScene(a.base.width, a.base.height);
+    s.kind = "dekat"; s.stone = a;
+    scene = s; clearReveal(); resize();
+    sudahMuat();
+  } catch (e) { if (giliran === giliranMuat) gagalMuat(e); }
 }
 
 async function buildProyektor(key) {
+  const giliran = ++giliranMuat;
+  mulaiMuat();
   const z = ZONES[key];
-  const s = newScene(z.w, z.h);
-  s.kind = "proyektor"; s.zone = z; s.parts = [];
-  s.struktur = await getMask(z.struktur);
-  s.grid = await loadImage("img/testpattern.jpg");
-  if (z.revisi) s.revisi = await getMask(z.revisi);
-  for (const [name, def] of Object.entries(z.stones)) {
-    s.parts.push({ name, mask: await getMask(def.mask), box: def.box, asset: await getStone(name) });
-  }
-  scene = s; clearReveal(); resize();
+  try {
+    // dimuat serentak, bukan satu per satu: ini yang bikin ganti zona lama
+    const [struktur, grid, revisi, ...parts] = await Promise.all([
+      getMask(z.struktur),
+      loadImage("img/testpattern.jpg"),
+      z.revisi ? getMask(z.revisi) : null,
+      ...Object.entries(z.stones).map(([name, def]) =>
+        Promise.all([getMask(def.mask), getStone(name)])
+          .then(([mask, asset]) => ({ name, mask, box: def.box, asset })))
+    ]);
+    if (giliran !== giliranMuat) return;
+    const s = newScene(z.w, z.h);
+    s.kind = "proyektor"; s.zone = z;
+    s.struktur = struktur; s.grid = grid; s.parts = parts;
+    if (revisi) s.revisi = revisi;
+    scene = s; clearReveal(); resize();
+    sudahMuat();
+  } catch (e) { if (giliran === giliranMuat) gagalMuat(e); }
 }
 
 function resize() {
@@ -611,11 +663,13 @@ function outline(mask, color) {
 
 function frame(t) {
   requestAnimationFrame(frame);
-  if (!scene) return;
-  stepReveal(t);
   ctx.globalCompositeOperation = "source-over";
   ctx.globalAlpha = 1; ctx.filter = "none";
   ctx.clearRect(0, 0, cv.width, cv.height);
+  // dibersihkan lebih dulu: waktu scene dikosongkan saat ganti zona,
+  // kanvas ikut kosong, bukan meninggalkan gambar zona sebelumnya
+  if (!scene) return;
+  stepReveal(t);
   if (scene.kind === "dekat") drawDekat(); else drawProyektor();
 }
 
