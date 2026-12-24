@@ -146,7 +146,7 @@ input[type=range]{width:100%; accent-color:var(--accent)}
 
     <div class="canvas-wrap">
       <canvas id="stage"></canvas>
-      <div class="hint" id="hint"><span>Usap permukaan batu</span></div>
+      <div class="hint" id="hint"><span>Tekan permukaan batu</span></div>
       <div class="memuat" id="memuat" hidden><span><i></i>Memuat</span></div>
     </div>
 
@@ -177,6 +177,10 @@ input[type=range]{width:100%; accent-color:var(--accent)}
       <div class="field">
         <label for="hold">Lama padam <b><span id="holdVal">2,2</span> dtk</b></label>
         <input type="range" id="hold" min="5" max="60" step="1" value="22">
+      </div>
+      <div class="field">
+        <label for="laju">Laju aliran <b><span id="lajuVal">1,0</span>&times;</b></label>
+        <input type="range" id="laju" min="3" max="30" step="1" value="10">
       </div>
     </div>
 
@@ -274,7 +278,7 @@ const LAYERS = [
 
 const state = {
   view: "dekat", stone: "ciaruteun", zone: "zonaB",
-  color: COLORS[0].v, radius: 170, intensity: 1.0, hold: 2.2, mode: "touch",
+  color: COLORS[0].v, radius: 170, intensity: 1.0, hold: 2.2, laju: 1.0, mode: "touch",
   layers: Object.fromEntries(LAYERS.map(l => [l.id, l.on]))
 };
 
@@ -360,6 +364,7 @@ function clearReveal() {
   const rx = scene.reveal.getContext("2d");
   rx.globalCompositeOperation = "source-over";
   rx.clearRect(0, 0, scene.w, scene.h);
+  riak.length = 0;
   lastTouch = performance.now();
 }
 
@@ -453,6 +458,64 @@ function toScene(ev) {
   if (!fit.dw || !scene) return null;
   return { x: (px - fit.dx) / fit.dw * scene.w, y: (py - fit.dy) / fit.dh * scene.h };
 }
+/* Aliran: sekali ditekan, cahaya merambat keluar dari titik sentuh seperti
+   air yang mencari alur. Yang digambar tiap frame hanya CINCIN TAMBAHAN antara
+   jari-jari frame lalu dan frame ini; bagian yang sudah dilewati tetap menyala
+   lalu meredup sendiri lewat peredupan biasa. Itu yang bikin ada muka gelombang
+   di depan dan jejak basah di belakangnya. */
+const riak = [];
+
+function riakBaru(x, y) {
+  if (!scene) return;
+  let kotak = null;
+  if (scene.kind === "proyektor") {
+    for (const part of scene.parts) {
+      const [bx, by, bw, bh] = part.box;
+      const X = bx * scene.w, Y = by * scene.h, W = bw * scene.w, H = bh * scene.h;
+      if (x >= X && x <= X + W && y >= Y && y <= Y + H) { kotak = [X, Y, W, H]; break; }
+    }
+    // ditekan di dinding atau pilar: tidak ada batu, tidak ada yang mengalir
+    if (!kotak) return;
+  }
+  riak.push({ x, y, t0: performance.now(), r: 0, kotak });
+  if (riak.length > 10) riak.shift();
+}
+
+function stepRiak(t, rx) {
+  if (!riak.length) return;
+  const tau = 2200 / state.laju;
+  for (let i = riak.length - 1; i >= 0; i--) {
+    const k = riak[i];
+    const umur = t - k.t0;
+    // jangkauan dibatasi batu yang ditekan, bukan seluruh kanvas
+    const jauh = k.kotak ? Math.hypot(k.kotak[2], k.kotak[3])
+                         : Math.hypot(scene.w, scene.h) * 0.8;
+    const luar = jauh * (1 - Math.exp(-umur / tau));
+    if (luar - k.r > 0.5) {
+      // meluruh linear, bukan kuadrat: dengan kuadrat ujung batu nyaris
+      // tidak kebagian cahaya, padahal justru ke sanalah air mestinya sampai
+      const a = 0.34 * (1 - 0.65 * luar / jauh);
+      if (a > 0.002) {
+        const d = Math.min(0.995, k.r / luar);
+        const g = rx.createRadialGradient(k.x, k.y, 0, k.x, k.y, luar);
+        g.addColorStop(0, "rgba(255,255,255,0)");
+        g.addColorStop(d * 0.9, "rgba(255,255,255,0)");
+        g.addColorStop((d + 1) / 2, "rgba(255,255,255," + a + ")");
+        g.addColorStop(1, "rgba(255,255,255,0)");
+        rx.save();
+        if (k.kotak) { rx.beginPath(); rx.rect(k.kotak[0], k.kotak[1], k.kotak[2], k.kotak[3]); rx.clip(); }
+        rx.globalCompositeOperation = "lighter";
+        rx.fillStyle = g;
+        rx.beginPath(); rx.arc(k.x, k.y, luar, 0, Math.PI * 2); rx.fill();
+        rx.restore();
+      }
+      k.r = luar;
+    }
+    if (umur > tau * 3) riak.splice(i, 1);
+  }
+  rx.globalCompositeOperation = "source-over";
+}
+
 function paint(x, y, strength) {
   const rx = scene.reveal.getContext("2d");
   const r = state.radius * (scene.kind === "proyektor" ? 0.7 : 1);
@@ -472,7 +535,14 @@ function track(ev) {
   lastTouch = performance.now();
   if (!touched) { touched = true; hintEl.classList.add("gone"); }
 }
-cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); track(e); });
+cv.addEventListener("pointerdown", (e) => {
+  // setPointerCapture bisa melempar (pointer sudah dilepas, kasus tepi layar
+  // sentuh). Kalau itu sampai menggugurkan handler, sentuhannya hilang sama
+  // sekali -- padahal menangkap pointer cuma penyempurnaan, bukan syarat.
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  track(e);
+  const p = toScene(e); if (p) riakBaru(p.x, p.y);
+});
 cv.addEventListener("pointermove", track);
 for (const t of ["pointerup", "pointercancel", "pointerleave", "pointerout"]) {
   cv.addEventListener(t, (e) => { pointers.delete(e.pointerId); lastTouch = performance.now(); });
@@ -492,6 +562,7 @@ function stepReveal(t) {
   rx.fillStyle = "rgba(0,0,0," + fade + ")";
   rx.fillRect(0, 0, scene.w, scene.h);
   rx.globalCompositeOperation = "source-over";
+  stepRiak(t, rx);
   for (const p of pointers.values()) paint(p.x, p.y, 0.13);
   if (!reduceMotion && pointers.size === 0 && t - lastTouch > 4000) {
     const a = (t - lastTouch - 4000) / 1000;
@@ -730,6 +801,8 @@ const rInten = bindRange("intensity", "intensityVal", (v) => state.intensity = v
   (v) => (v / 100).toFixed(1).replace(".", ","));
 const rHold = bindRange("hold", "holdVal", (v) => state.hold = v / 10,
   (v) => (v / 10).toFixed(1).replace(".", ","));
+const rLaju = bindRange("laju", "lajuVal", (v) => state.laju = v / 10,
+  (v) => (v / 10).toFixed(1).replace(".", ","));
 
 document.getElementById("mode").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
@@ -781,7 +854,7 @@ function applyView() {
   document.getElementById("gLayers").hidden = false;
   renderSubjects(); renderInfo(); syncLayers();
   hintEl.querySelector("span").textContent = state.view === "dekat"
-    ? "Usap permukaan batu" : "Usap area batu di dalam mask";
+    ? "Tekan permukaan batu" : "Tekan batu di dalam mask";
   syncCaption();
   if (state.view === "dekat") buildDekat(state.stone); else buildProyektor(state.zone);
 }
@@ -797,6 +870,7 @@ function boot(d) {
   rRadius.el.value = state.radius; rRadius.run();
   rInten.el.value = Math.round(state.intensity * 100); rInten.run();
   rHold.el.value = Math.round(state.hold * 10); rHold.run();
+  rLaju.el.value = Math.round(state.laju * 10); rLaju.run();
   syncMode(); syncSwatches();
   applyView();
   requestAnimationFrame(frame);
