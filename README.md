@@ -15,7 +15,7 @@ lembah Hessian multi-skala, lalu ditipiskan jadi rangka bergaris seragam.
 
 Klik atau sentuh batunya: cahaya mengalir menyusuri garis aksara dari titik
 sentuh, seperti air yang mencari alur pahatan, disertai bunyi tetesan dan
-gemericik (bisa disenyapkan). Tahan jari supaya alirannya terus berjalan.
+gemericik air (bisa disenyapkan; SFX dibuat dengan Higgsfield). Tahan jari supaya alirannya terus berjalan.
 Panel kanan mengatur warna, intensitas, jangkauan dan laju aliran, dan lapisan
 yang ditampilkan (test pattern kalibrasi, foto batu, tracing hitam putih,
 garis mask).
