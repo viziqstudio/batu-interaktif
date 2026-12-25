@@ -13,7 +13,10 @@ lembah Hessian multi-skala, lalu ditipiskan jadi rangka bergaris seragam.
 
 ## Cara pakai
 
-Klik atau sentuh batunya. Panel kanan mengatur warna, intensitas, dan lapisan
+Klik atau sentuh batunya: cahaya mengalir menyusuri garis aksara dari titik
+sentuh, seperti air yang mencari alur pahatan, disertai bunyi tetesan dan
+gemericik (bisa disenyapkan). Tahan jari supaya alirannya terus berjalan.
+Panel kanan mengatur warna, intensitas, jangkauan dan laju aliran, dan lapisan
 yang ditampilkan (test pattern kalibrasi, foto batu, tracing hitam putih,
 garis mask).
 
