@@ -239,8 +239,8 @@ const ZONES = {
     w: 1200, h: 750,
     struktur: "img/zonaB_struktur.png",
     stones: {
-      ciaruteun: { mask: "img/zonaB_ciaruteun.png", box: [0.0375, 0.111, 0.4263, 0.711] },
-      kebonkopi: { mask: "img/zonaB_kebonkopi.png", box: [0.6619, 0.113, 0.305, 0.753] }
+      ciaruteun: { mask: "img/zonaB_ciaruteun.png", box: [0.0375, 0.1107, 0.4267, 0.7107], skala: 1, geser: [-0.0225, -0.064] },
+      kebonkopi: { mask: "img/zonaB_kebonkopi.png", box: [0.6617, 0.1133, 0.305, 0.7533], skala: 1, geser: [0, 0] }
     },
     dims: { top: "463 cm", bottom: "469 cm", left: "265 cm", right: "265 cm" },
     body: "Dua batu berdampingan di depan dinding peta Tarumanagara, dipisah satu pilar. Mask di sini diambil persis dari berkas maskingan tim, dengan membandingkan test pattern bersih dan versi bermask piksel per piksel.",
@@ -253,7 +253,7 @@ const ZONES = {
     w: 1200, h: 762,
     struktur: "img/zonaA_struktur.png",
     revisi: "img/zonaA_revisi.png",
-    stones: { tugu: { mask: "img/zonaA_tugu.png", box: [0.1903, 0.0334, 0.4671, 0.6909] } },
+    stones: { tugu: { mask: "img/zonaA_tugu.png", box: [0.19, 0.0328, 0.4675, 0.6916], skala: 0.84, geser: [0, 0] } },
     body: "Batu Tugu berdiri sendiri di sudut berdinding hitam. Bentuk L pada mask adalah panel dinding, bukan batu. Garis merah adalah revisi outline yang sedang dikerjakan.",
     ukur: [["Tembok dalam", "234 cm"], ["Samping dalam", "200 cm"], ["Samping luar", "207 cm"], ["Kotak depan", "229 cm"]],
     note: "Ukuran kanvas proyeksi zona ini belum ditetapkan; angka di atas adalah ukuran ruang."
@@ -310,6 +310,7 @@ function toAlpha(img) {
   return c;
 }
 
+const RELIEF = 0.2;   // seberapa kuat relief foto ikut berpendar di bawah garis trace
 const stoneAssets = new Map();   // key -> {base, carve, tint}
 async function getStone(key) {
   if (stoneAssets.has(key)) return stoneAssets.get(key);
@@ -318,7 +319,8 @@ async function getStone(key) {
     [loadImage(s.base), loadImage(s.carve), loadImage(s.cut), loadImage(s.trace)]);
   const a = { base, carve, cut, trace,
               tint: mkCanvas(carve.width, carve.height),
-              traceTint: mkCanvas(trace.width, trace.height) };
+              traceTint: mkCanvas(trace.width, trace.height),
+              mix: mkCanvas(trace.width, trace.height) };
   stoneAssets.set(key, a);
   tintOne(a);
   return a;
@@ -334,6 +336,19 @@ function tintOne(a) {
     x.fillRect(0, 0, dst.width, dst.height);
     x.globalCompositeOperation = "source-over";
   }
+  // di atas foto: garis trace yang sudah dicocokkan ke pahatan jadi cahaya utama,
+  // relief dari foto ikut berpendar tipis di bawahnya
+  const m = a.mix.getContext("2d");
+  m.globalCompositeOperation = "source-over";
+  m.globalAlpha = 1;
+  m.fillStyle = "#000";
+  m.fillRect(0, 0, a.mix.width, a.mix.height);
+  m.globalCompositeOperation = "lighter";
+  m.globalAlpha = RELIEF;
+  m.drawImage(a.tint, 0, 0, a.mix.width, a.mix.height);
+  m.globalAlpha = 1;
+  m.drawImage(a.traceTint, 0, 0, a.mix.width, a.mix.height);
+  m.globalCompositeOperation = "source-over";
 }
 function retintAll() { for (const a of stoneAssets.values()) tintOne(a); }
 
@@ -418,7 +433,7 @@ async function buildProyektor(key) {
       z.revisi ? getMask(z.revisi) : null,
       ...Object.entries(z.stones).map(([name, def]) =>
         Promise.all([getMask(def.mask), getStone(name)])
-          .then(([mask, asset]) => ({ name, mask, box: def.box, asset })))
+          .then(([mask, asset]) => ({ name, mask, box: def.box, skala: def.skala || 1, geser: def.geser || [0, 0], asset })))
     ]);
     if (giliran !== giliranMuat) return;
     const s = newScene(z.w, z.h);
@@ -444,6 +459,16 @@ function resize() {
 addEventListener("resize", resize);
 
 /* kotak "cover": isi area bx,by,bw,bh dengan gambar tanpa gepeng */
+/* Foto dan trace diregang ke kotak siluet (skala x dan y sendiri-sendiri).
+   Projector melihat muka batu dari depan sehingga tampak memendek ke atas-bawah;
+   regang ini meniru itu dan menjaga seluruh garis tetap di dalam siluet.
+   skala/geser adalah penyetelan kecil per batu (lihat cocok/penempatan.json). */
+function regang(part) {
+  const [bx, by, bw, bh] = part.box, k = part.skala, [gx, gy] = part.geser;
+  const w = bw * scene.w * k, h = bh * scene.h * k;
+  return [(bx + gx) * scene.w + (bw * scene.w - w) / 2,
+          (by + gy) * scene.h + (bh * scene.h - h) / 2, w, h];
+}
 function cover(img, bx, by, bw, bh) {
   const s = Math.max(bw / img.width, bh / img.height);
   const w = img.width * s, h = img.height * s;
@@ -583,10 +608,11 @@ function drawGlowLayer(tint, placement, extraMask) {
 
   const k = state.intensity, px = cv.width / 1200;
   const neon = state.layers.trace;
-  // tabung neon: halo lebar, halo rapat, lalu inti tajam di atasnya
+  // tabung neon: halo lebar, halo rapat, lalu inti tajam di atasnya.
+  // Di atas foto halonya sedikit ditahan supaya permukaan batu tetap terbaca.
   const lapis = neon
     ? [[30, 0.42], [11, 0.6], [0, 1.0]]
-    : [[10, 0.7], [0, 0.95]];
+    : [[24, 0.3], [9, 0.5], [0, 1.0]];
   ctx.globalCompositeOperation = "lighter";
   for (const [blur, a] of lapis) {
     ctx.filter = blur ? "blur(" + Math.round(blur * px) + "px)" : "none";
@@ -612,7 +638,7 @@ function drawDekat() {
   } else {
     ctx.drawImage(a.base, fit.dx, fit.dy, fit.dw, fit.dh);
   }
-  drawGlowLayer(bw ? a.traceTint : a.tint, [0, 0, scene.w, scene.h], null);
+  drawGlowLayer(bw ? a.traceTint : a.mix, [0, 0, scene.w, scene.h], null);
 }
 
 function drawProyektor() {
@@ -641,8 +667,9 @@ function drawProyektor() {
   // tiap batu: foto asli dipotong mengikuti mask
   for (const part of scene.parts) {
     const [bx, by, bw, bh] = part.box;
-    const place = cover(part.asset.cut, bx * scene.w, by * scene.h, bw * scene.w, bh * scene.h);
-    const tintPlace = cover(part.asset.carve, bx * scene.w, by * scene.h, bw * scene.w, bh * scene.h);
+    const latar = cover(part.asset.cut, bx * scene.w, by * scene.h, bw * scene.w, bh * scene.h);
+    const place = regang(part);
+    const tintPlace = place;
     if (L.trace) {
       wx.globalCompositeOperation = "source-over";
       wx.clearRect(0, 0, scene.w, scene.h);
@@ -659,6 +686,12 @@ function drawProyektor() {
     } else if (L.photo) {
       wx.globalCompositeOperation = "source-over";
       wx.clearRect(0, 0, scene.w, scene.h);
+      // latar redup supaya tepi siluet yang tidak tertutup foto tetap bertekstur batu
+      wx.fillStyle = "#15171a";
+      wx.fillRect(0, 0, scene.w, scene.h);
+      wx.globalAlpha = 0.45;
+      wx.drawImage(part.asset.cut, ...latar);
+      wx.globalAlpha = 1;
       wx.drawImage(part.asset.cut, ...place);
       wx.globalCompositeOperation = "destination-in";
       wx.drawImage(part.mask, 0, 0, scene.w, scene.h);
@@ -674,7 +707,7 @@ function drawProyektor() {
       wx.globalCompositeOperation = "source-over";
       ctx.drawImage(scene.work, fit.dx, fit.dy, fit.dw, fit.dh);
     }
-    drawGlowLayer(L.trace ? part.asset.traceTint : part.asset.tint, tintPlace, part.mask);
+    drawGlowLayer(L.trace ? part.asset.traceTint : part.asset.mix, tintPlace, part.mask);
   }
 
   if (L.outline) {
@@ -773,9 +806,9 @@ LAYERS.forEach((l) => {
 });
 function syncCaption() {
   document.getElementById("caption").textContent = state.layers.trace
-    ? "Tracing otomatis dari foto survei: garis putih di atas hitam, persis yang keluar dari projector. Hasilnya masih kasar dan perlu dirapikan tangan sebelum dipakai di lokasi."
+    ? "Garis putih di atas hitam, persis yang keluar dari projector. Garisnya dari gambar tangan (Ciaruteun, Tugu) dan faksimile H. Kern (Kebon Kopi I), sudah dicocokkan ke pahatan di foto batu."
     : state.view === "dekat"
-      ? "Foto dari survei lokasi 22 Desember 2026. Cahaya mengikuti relief yang benar-benar ada di permukaan batu, bukan teks tempelan."
+      ? "Foto dari survei lokasi 22 Desember 2026. Garis neon adalah trace aksara yang dicocokkan ke pahatan di foto; relief batunya ikut berpendar tipis."
       : "Bentuk mask persis seperti berkas maskingan tim. Foto batu dipasang di dalam siluetnya sebagai isi, jadi letak dan skalanya pendekatan, bukan hasil kalibrasi projector.";
 }
 function syncLayers() {
