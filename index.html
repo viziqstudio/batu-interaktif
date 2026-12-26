@@ -256,12 +256,14 @@ const ZONES = {
     short: "Zona B &middot; Ciaruteun + Kebon Kopi",
     w: 1200, h: 750,
     struktur: "img/zonaB_struktur.png",
+    // list: tepi lurus tiap kotak (alas kiri, pilar, alas kanan), dari cocok/kotak.py
+    kotak: [[[0.0237, 0.88117], [0.48832, 0.88102], [0.48864, 0.98298], [0.02475, 0.98299]], [[0.5113, 0.42125], [0.64588, 0.42138], [0.64607, 0.84649], [0.5117, 0.84677]], [[0.66802, 0.8747], [0.94409, 0.87462], [0.94423, 0.98701], [0.66879, 0.98687]]],
     stones: {
       ciaruteun: { mask: "img/zonaB_ciaruteun.png", box: [0.0375, 0.1107, 0.4267, 0.7107], skala: 0.95, geser: [-0.03, -0.024] },
       kebonkopi: { mask: "img/zonaB_kebonkopi.png", box: [0.6617, 0.1133, 0.305, 0.7533], skala: 1, geser: [0, 0] }
     },
     dims: { top: "463 cm", bottom: "469 cm", left: "265 cm", right: "265 cm" },
-    body: "Dua batu berdampingan di depan dinding peta Tarumanagara, dipisah satu pilar. Mask di sini diambil persis dari berkas maskingan tim, dengan membandingkan test pattern bersih dan versi bermask piksel per piksel.",
+    body: "Dua batu berdampingan di depan dinding peta Tarumanagara, dipisah satu pilar. Mask di sini diambil persis dari berkas maskingan tim, dengan membandingkan test pattern bersih dan versi bermask piksel per piksel. Bagian kotak (pilar dan dua kotak bawah) diberi list: garis tepi lurus sewarna pendar, untuk uji letak di tempat.",
     ukur: [["Kanvas atas", "463 cm"], ["Kanvas bawah", "469 cm"], ["Tinggi kanvas", "265 cm"], ["Rasio berkas", "16:10"]],
     note: "Rasio berkas mask 16:10, cocok untuk projector WUXGA 1920 &times; 1200."
   },
@@ -270,9 +272,11 @@ const ZONES = {
     short: "Zona A &middot; Tugu",
     w: 1200, h: 762,
     struktur: "img/zonaA_struktur.png",
+    // list: tepi lurus panel berbentuk U, dari cocok/kotak.py
+    kotak: [[[0.02124, 0.1438], [0.17999, 0.13454], [0.18001, 0.82142], [0.75186, 0.83085], [0.75158, 0.13912], [0.98549, 0.13912], [0.98097, 0.98561], [0.02276, 0.98553]]],
     revisi: "img/zonaA_revisi.png",
     stones: { tugu: { mask: "img/zonaA_tugu.png", box: [0.19, 0.0328, 0.4675, 0.6916], skala: 0.84, geser: [0, 0] } },
-    body: "Batu Tugu berdiri sendiri di sudut berdinding hitam. Bentuk L pada mask adalah panel dinding, bukan batu. Garis merah adalah revisi outline yang sedang dikerjakan.",
+    body: "Batu Tugu berdiri sendiri di sudut berdinding hitam. Bentuk L pada mask adalah panel dinding, bukan batu. Garis merah adalah revisi outline yang sedang dikerjakan. Panel itu diberi list: garis tepi lurus sewarna pendar, untuk uji letak di tempat.",
     ukur: [["Tembok dalam", "234 cm"], ["Samping dalam", "200 cm"], ["Samping luar", "207 cm"], ["Kotak depan", "229 cm"]],
     note: "Ukuran kanvas proyeksi zona ini belum ditetapkan; angka di atas adalah ukuran ruang."
   }
@@ -291,6 +295,7 @@ const LAYERS = [
   { id: "photo", label: "Foto batu", on: true, dot: "#c9a06a" },
   { id: "trace", label: "Tracing hitam putih", on: false, dot: "#e9e5dd" },
   { id: "outline", label: "Garis mask", on: true, dot: "#ffc45c" },
+  { id: "list", label: "List kotak", on: true, dot: "#dff1ff" },
   { id: "revisi", label: "Garis revisi", on: true, dot: "#ff4d6a" }
 ];
 
@@ -1188,6 +1193,8 @@ function drawProyektor() {
     drawGlowLayer(L.trace ? part.asset.traceTint : part.asset.mix, tintPlace, part.mask, part.asset.trace);
   }
 
+  drawList();
+
   if (L.outline) {
     ctx.save();
     ctx.globalCompositeOperation = "source-over";
@@ -1225,6 +1232,51 @@ function drawProyektor() {
     ctx.fillText(z.dims.left, 0, 0);
     ctx.restore();
   }
+}
+
+/* list: garis tepi bagian kotak (pilar, alas, panel). Garisnya lurus, tepat di tepi mask
+   struktur, dan menyala sewarna pendar: dipakai untuk uji letak di tempat. Gambarnya
+   disimpan, baru dibuat ulang kalau ukuran kanvas, warna, atau intensitas berubah. */
+const LIST_TEBAL = 3.75;      // tebal inti garis, px pada kanvas 1200 (= 6 px di 1920)
+function drawList() {
+  const K = scene.zone.kotak;
+  if (!K || !state.layers.list) return;
+  const neon = state.layers.trace;
+  const kunci = [cv.width, cv.height, fit.dx, fit.dy, fit.dw, fit.dh, state.color, state.intensity, neon].join("|");
+  if (scene.listKunci !== kunci) {
+    const c = scene.list || (scene.list = mkCanvas(cv.width, cv.height));
+    if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
+    const x = c.getContext("2d");
+    x.globalCompositeOperation = "source-over"; x.globalAlpha = 1; x.filter = "none";
+    x.clearRect(0, 0, c.width, c.height);
+    x.save();
+    x.beginPath();
+    x.rect(fit.dx, fit.dy, fit.dw, fit.dh);      // pendarnya tidak keluar dari kanvas proyeksi
+    x.clip();
+    x.beginPath();
+    for (const pol of K) {
+      pol.forEach(([u, v], i) => x[i ? "lineTo" : "moveTo"](fit.dx + u * fit.dw, fit.dy + v * fit.dh));
+      x.closePath();
+    }
+    x.strokeStyle = state.color;
+    x.lineWidth = Math.max(1.5, LIST_TEBAL * fit.dw / scene.w);
+    x.lineJoin = "round";
+    x.globalCompositeOperation = "lighter";
+    const k = state.intensity, px = cv.width / 1200;
+    // lapisan pendar yang sama dengan garis aksara, supaya list dan tulisan satu rupa
+    for (const [blur, a] of neon ? [[30, 0.42], [11, 0.6], [0, 1.0]] : [[24, 0.3], [9, 0.5], [0, 1.0]]) {
+      x.filter = blur ? "blur(" + Math.round(blur * px) + "px)" : "none";
+      x.globalAlpha = Math.min(1, a * k);
+      x.stroke();
+    }
+    x.restore();
+    x.filter = "none"; x.globalAlpha = 1; x.globalCompositeOperation = "source-over";
+    scene.listKunci = kunci;
+  }
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = 1; ctx.filter = "none";
+  ctx.drawImage(scene.list, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
 }
 
 /* garis tepi mask: mask dikurangi versi mengecil, sisanya jadi outline */
